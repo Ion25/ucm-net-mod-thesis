@@ -1,0 +1,40 @@
+# =============================================================================
+# UCM-Net Requirements
+# Compatible with both CPU (local) and GPU (Colab) environments
+# =============================================================================
+
+# PyTorch and related libraries
+# For CPU: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# For GPU/Colab: pip install torch torchvision (uses CUDA by default)
+torch>=1.10.0
+torchvision>=0.11.0
+timm>=0.6.0
+
+# Computer Vision and Image Processing
+opencv-python>=4.5.0
+albumentations>=1.3.0
+Pillow>=9.0.0
+
+# Scientific Computing
+numpy>=1.21.0
+pandas>=1.3.0
+scikit-learn>=1.0.0
+
+# Visualization and Progress
+matplotlib>=3.5.0
+tqdm>=4.62.0
+
+# Model Analysis
+thop>=0.0.31
+
+# Configuration
+PyYAML>=6.0
+
+# =============================================================================
+# OPTIONAL DEPENDENCIES (NOT REQUIRED FOR UCM-Net)
+# These are imported but never used in the code. You can skip them safely:
+# - mmcv (imported in archs_ucm.py line 24 but ConvModule never used)
+# - pytorch-zoo (imported in losses.py line 4 but lovasz_hinge never used)
+# =============================================================================
+# mmcv>=1.5.0
+# pytorch-zoo>=0.1.0
