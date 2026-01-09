@@ -10,13 +10,12 @@ import torch.backends.cudnn as cudnn
 import torch.nn as nn
 import torch.optim as optim
 import yaml
-from albumentations.augmentations import transforms
 import albumentations as A
-from albumentations.core.composition import Compose, OneOf
+from albumentations import Compose, OneOf
 from sklearn.model_selection import train_test_split
 from torch.optim import lr_scheduler
 from tqdm import tqdm
-from albumentations import RandomRotate90,Resize,Rotate, VerticalFlip,HorizontalFlip, ElasticTransform
+from albumentations import RandomRotate90, Resize, Rotate, VerticalFlip, HorizontalFlip, ElasticTransform
 import archs_ucm
 import losses
 from dataset1 import Dataset
@@ -136,7 +135,7 @@ def parse_args():
     return config
 
 
-def train(config, train_loader, model, criterion, optimizer):
+def train(config, train_loader, model, criterion, optimizer, device):
     avg_meters = {'loss': AverageMeter(),
                   'iou': AverageMeter(),
                    'new_iou':AverageMeter()}
@@ -147,8 +146,8 @@ def train(config, train_loader, model, criterion, optimizer):
 
     pbar = tqdm(total=len(train_loader))
     for input, target, _ in train_loader:
-        input = input.cuda()
-        target = target.cuda()
+        input = input.to(device)
+        target = target.to(device)
 
         # compute output
         if config['arch']== 'TransUNet':
@@ -164,12 +163,18 @@ def train(config, train_loader, model, criterion, optimizer):
             iou,dice = iou_score(outputs, target)
             
         elif config['deep_supervision']:
-            outputs = model(input)
-            loss = 0
-            for output in outputs:
-                loss += criterion(output, target)
-            loss /= len(outputs)
-            iou,dice = iou_score(outputs[-1], target)
+            outputs, final_output = model(input)
+            # GT_BceDiceLoss_new1 espera (pre, out, target) donde pre son las 5 salidas intermedias
+            if config['loss'] == 'GT_BceDiceLoss_new1':
+                loss, loss1, loss2, loss3, loss4, loss5 = criterion(outputs, final_output, target)
+            else:
+                # Para otras loss functions, calcular promedio simple
+                loss = 0
+                for output in outputs:
+                    loss += criterion(output, target)
+                loss += criterion(final_output, target)
+                loss /= (len(outputs) + 1)
+            iou,dice = iou_score(final_output, target)
         elif config['loss'] =='LogNLLLoss':
             #gts.append(target.squeeze(1).cpu().detach().numpy())
             output = model(input)
@@ -362,7 +367,7 @@ def train(config, train_loader, model, criterion, optimizer):
 
 best_miou1 = 0
 best_dice1 = 0
-def validate(config, val_loader, model, criterion):
+def validate(config, val_loader, model, criterion, device):
     avg_meters = {'loss': AverageMeter(),
                   'iou': AverageMeter(),
                    'dice': AverageMeter()}
@@ -380,8 +385,8 @@ def validate(config, val_loader, model, criterion):
         for input, target, _ in val_loader:
             
             
-            input = input.cuda()
-            target = target.cuda()
+            input = input.to(device)
+            target = target.to(device)
 
     
 
@@ -558,11 +563,15 @@ def main():
     with open('models/%s/config.yml' % config['name'], 'w') as f:
         yaml.dump(config, f)
 
+    # Set device (GPU if available, else CPU)
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(f'Using device: {device}')
+
     # define loss function (criterion)
     if config['loss'] == 'BCEWithLogitsLoss':
-        criterion = nn.BCEWithLogitsLoss().cuda()
+        criterion = nn.BCEWithLogitsLoss().to(device)
     else:
-        criterion = losses.__dict__[config['loss']]().cuda()
+        criterion = losses.__dict__[config['loss']]().to(device)
 
     cudnn.benchmark = True
 
@@ -574,7 +583,7 @@ def main():
     print(f'GigaFLOPs: {gflops}')
    # model = torch.load('models/%s/model.pth' %
                      #  config['name'])
-    model = model.cuda()
+    model = model.to(device)
     if config['arch'] =='SWIN':
         model.load_from(config1)
         
@@ -679,9 +688,9 @@ def main():
         print('Epoch [%d/%d]' % (epoch, config['epochs']))
 
         # train for one epoch
-        train_log = train(config, train_loader, model, criterion, optimizer)
+        train_log = train(config, train_loader, model, criterion, optimizer, device)
         # evaluate on validation set
-        val_log = validate(config, val_loader, model, criterion)
+        val_log = validate(config, val_loader, model, criterion, device)
         
        
         scheduler.step()

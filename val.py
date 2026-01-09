@@ -6,8 +6,7 @@ import cv2
 import torch
 import torch.backends.cudnn as cudnn
 import yaml
-from albumentations.augmentations import transforms
-from albumentations.core.composition import Compose
+from albumentations import Compose
 from sklearn.model_selection import train_test_split
 from tqdm import tqdm
 
@@ -16,7 +15,7 @@ import archs_ucm
 from dataset1 import Dataset
 from metrics import iou_score1,iou_score
 from utils import AverageMeter
-from albumentations import RandomRotate90,Resize
+from albumentations import RandomRotate90, Resize
 import time
 
 import numpy as np
@@ -249,7 +248,7 @@ def main():
     print(pytorch_total_params)
    
     if config['arch'] =='TransFuse_S':
-        model = TransFuse_S(pretrained=True).cuda()
+        model = TransFuse_S(pretrained=True).to(device)
 
     
     
@@ -289,6 +288,9 @@ def main():
         num_classes=config['num_classes'],
         transform=val_transform, train = False)
 
+    # Set device (GPU if available, else CPU)
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(f'Using device: {device}')
 
     val_loader = torch.utils.data.DataLoader(
         val_dataset,
@@ -300,9 +302,9 @@ def main():
     pin_memory=True)
 
   
-    model=torch.load('models/%s/model.pth' % config['name'])
+    model=torch.load('models/%s/model.pth' % config['name'], map_location=device)
     model.eval()
-    model = model.cuda()
+    model = model.to(device)
 
 
     
@@ -319,9 +321,9 @@ def main():
     with torch.no_grad():
         for input, target, meta in tqdm(val_loader, total=len(val_loader)):
             gts.append(target.squeeze(1).cpu().detach().numpy())
-           # input, target = input.cuda(non_blocking=True).float(), target.cuda(non_blocking=True).float()
-            input = input.cuda()
-            target = target.cuda()
+           # input, target = input.to(device, non_blocking=True).float(), target.to(device, non_blocking=True).float()
+            input = input.to(device)
+            target = target.to(device)
             
             # compute output
             
@@ -356,11 +358,11 @@ def main():
 
 
     model=torch.load('models/%s/modelmiou1.pth' %
-                                     config['name'])
+                                     config['name'], map_location=device)
     
 
     model.eval()
-    model = model.cuda()
+    model = model.to(device)
 
 
 
@@ -371,9 +373,9 @@ def main():
     with torch.no_grad():
         for input, target, meta in tqdm(val_loader, total=len(val_loader)):
             gts.append(target.squeeze(1).cpu().detach().numpy())
-           # input, target = input.cuda(non_blocking=True).float(), target.cuda(non_blocking=True).float()
-            input = input.cuda()
-            target = target.cuda()
+           # input, target = input.to(device, non_blocking=True).float(), target.to(device, non_blocking=True).float()
+            input = input.to(device)
+            target = target.to(device)
             
             # compute output
             
@@ -429,9 +431,9 @@ def main():
     with torch.no_grad():
         for input, target, meta in tqdm(val_loader, total=len(val_loader)):
             #gts.append(target.squeeze(1).cpu().detach().numpy())
-           # input, target = input.cuda(non_blocking=True).float(), target.cuda(non_blocking=True).float()
-            input = input.cuda()
-            target = target.cuda()
+           # input, target = input.to(device, non_blocking=True).float(), target.to(device, non_blocking=True).float()
+            input = input.to(device)
+            target = target.to(device)
 
 
             if config['arch']== 'EGEUNet':
@@ -451,7 +453,8 @@ def main():
     print(f"FPS: {fps:.4f}")
 
     
-    torch.cuda.empty_cache()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
     estimate_model_inference_memory_usage(model,  val_loader,name = config['arch'],device='cpu')
 
     return iou_avg_meter.avg,dice_avg_meter.avg, miou,f1_or_dsc
