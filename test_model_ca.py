@@ -19,5 +19,4 @@ print(f"Trainable parameters: {trainable_params:,}")
 print("\nModel compiled successfully with:")
 print("  - Attention Gates (spatial)")
 print("  - Channel Attention")
-print("  - Refinement Module")
 

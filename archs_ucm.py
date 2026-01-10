@@ -135,27 +135,6 @@ class ChannelAttention(nn.Module):
         out = avg_out + max_out
         return x * self.sigmoid(out)
 
-
-class RefinementModule(nn.Module):
-    """
-    Modulo de refinamiento residual para la salida final
-    Mejora detalles finos mediante conexiones residuales
-    """
-    def __init__(self, channels):
-        super(RefinementModule, self).__init__()
-        self.conv1 = nn.Conv2d(channels, channels, 3, padding=1, bias=False)
-        self.bn1 = nn.BatchNorm2d(channels)
-        self.conv2 = nn.Conv2d(channels, channels, 3, padding=1, bias=False)
-        self.bn2 = nn.BatchNorm2d(channels)
-        self.relu = nn.ReLU(inplace=True)
-    
-    def forward(self, x):
-        residual = x
-        out = self.relu(self.bn1(self.conv1(x)))
-        out = self.bn2(self.conv2(out))
-        out = out + residual
-        return self.relu(out)
-
     
 
 class UCMBlock(nn.Module):
@@ -432,8 +411,6 @@ class UCM_Net(nn.Module):
         self.ch_att4 = ChannelAttention(channels=16, reduction=8)
         self.ch_att5 = ChannelAttention(channels=8, reduction=4)
         
-        # Refinement Module: refinamiento final antes de la prediccion
-        self.refinement = RefinementModule(channels=embed_dims[-1])
       
         self.finalpre0 = nn.Conv2d(embed_dims[4], num_classes, kernel_size=1)
         self.finalpre1 = nn.Conv2d(embed_dims[3], num_classes, kernel_size=1)
@@ -616,7 +593,6 @@ class UCM_Net(nn.Module):
         out = out.reshape(B, H, W, -1).permute(0, 3, 1, 2).contiguous()
         
         out = F.relu(F.interpolate(self.decoder5(out),scale_factor=(2,2),mode ='bilinear'))
-        out = self.refinement(out)
 
         out =  self.final(out)
         if not inference_mode:

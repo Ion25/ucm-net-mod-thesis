@@ -21,7 +21,6 @@ import losses
 from dataset1 import Dataset
 from metrics import iou_score,iou_score1
 from utils import AverageMeter, str2bool
-from tta_utils import apply_tta_simple
 
 
 import numpy as np
@@ -114,8 +113,6 @@ def parse_args():
         nargs='+',
     )
     parser.add_argument('--num_workers', default=4, type=int)
-    parser.add_argument('--use_tta', default=False, type=str2bool,
-                        help='use Test-Time Augmentation during validation')
   #  parser.add_argument('--cfg', type=str, required=True, metavar="FILE", help='path to config file' )
     parser.add_argument('--zip', action='store_true', help='use zipped dataset instead of folder dataset')
     parser.add_argument('--cache-mode', type=str, default='part', choices=['no', 'full', 'part'],
@@ -167,11 +164,9 @@ def train(config, train_loader, model, criterion, optimizer, device):
             
         elif config['deep_supervision']:
             outputs, final_output = model(input)
-            # GT_BceDiceLoss_new1 espera (pre, out, target) donde pre son las 5 salidas intermedias
-            if config['loss'] == 'GT_BceDiceLoss_new1':
+            if config['loss'] in ['GT_BceDiceLoss_new1', 'GT_BceDiceLoss_FocalBoundary']:
                 loss, loss1, loss2, loss3, loss4, loss5 = criterion(outputs, final_output, target)
             else:
-                # Para otras loss functions, calcular promedio simple
                 loss = 0
                 for output in outputs:
                     loss += criterion(output, target)
@@ -411,25 +406,15 @@ def validate(config, val_loader, model, criterion, device):
                 output1 = output1.squeeze(1).cpu().detach().numpy()
 
                 preds.append(output1) 
-            elif config['loss'] =='GT_BceDiceLoss_new1':
+            elif config['loss'] in ['GT_BceDiceLoss_new1', 'GT_BceDiceLoss_FocalBoundary']:
                 gts.append(target.squeeze(1).cpu().detach().numpy())
-                
-                if config.get('use_tta', False):
-                    output1 = apply_tta_simple(model, input, inference_mode=False)
-                    output1 = output1.squeeze(1).cpu().detach().numpy()
-                    preds.append(output1)
-                    gt_pre, out = model(input)
-                    loss,loss1,loss2,los3,loss4,loss5 = criterion(gt_pre, out, target)
-                    out_sigmoid = torch.sigmoid(out)
-                    iou,dice = iou_score(out_sigmoid.unsqueeze(0), target)
-                else:
-                    gt_pre, out = model(input)
-                    loss = 0
-                    loss,loss1,loss2,los3,loss4,loss5 = criterion(gt_pre, out, target)
-                    iou,dice = iou_score(out, target)
-                    output1 = torch.sigmoid(out)
-                    output1 = output1.squeeze(1).cpu().detach().numpy()
-                    preds.append(output1) 
+                gt_pre, out = model(input)
+                loss = 0
+                loss,loss1,loss2,los3,loss4,loss5 = criterion(gt_pre, out, target)
+                iou,dice = iou_score(out, target)
+                output1 = torch.sigmoid(out)
+                output1 = output1.squeeze(1).cpu().detach().numpy()
+                preds.append(output1) 
             
            
             
