@@ -75,19 +75,19 @@ class AttentionGate(nn.Module):
         # Transformacion de la senal gating (desde decoder)
         self.W_g = nn.Sequential(
             nn.Conv2d(F_g, F_int, kernel_size=1, stride=1, padding=0, bias=True),
-            nn.GroupNorm(4, F_int)
+            nn.BatchNorm2d(F_int)
         )
         
         # Transformacion de la skip connection (desde encoder)
         self.W_x = nn.Sequential(
             nn.Conv2d(F_l, F_int, kernel_size=1, stride=1, padding=0, bias=True),
-            nn.GroupNorm(4, F_int)
+            nn.BatchNorm2d(F_int)
         )
         
         # Calculo de coeficientes de atencion
         self.psi = nn.Sequential(
             nn.Conv2d(F_int, 1, kernel_size=1, stride=1, padding=0, bias=True),
-            nn.GroupNorm(1, 1),
+            nn.BatchNorm2d(1),
             nn.Sigmoid()
         )
         
@@ -113,31 +113,27 @@ class AttentionGate(nn.Module):
         return x * psi
 
 
-class ECA(nn.Module):
+class ChannelAttention(nn.Module):
     """
-    Efficient Channel Attention (ECA)
-    Version ligera y mas efectiva para canales pequenos
-    Sin reduccion de dimensionalidad - aprende importancia local entre canales
+    Channel Attention Module
+    Repondera los canales mediante pooling global y transformacion MLP
     """
-    def __init__(self, channels, k_size=3):
-        super(ECA, self).__init__()
+    def __init__(self, channels, reduction=16):
+        super(ChannelAttention, self).__init__()
         self.avg_pool = nn.AdaptiveAvgPool2d(1)
-        self.conv = nn.Conv1d(1, 1, kernel_size=k_size, 
-                              padding=(k_size - 1) // 2, 
-                              bias=False)
+        self.max_pool = nn.AdaptiveMaxPool2d(1)
+        self.fc = nn.Sequential(
+            nn.Conv2d(channels, channels // reduction, 1, bias=False),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(channels // reduction, channels, 1, bias=False)
+        )
         self.sigmoid = nn.Sigmoid()
     
     def forward(self, x):
-        # Global average pooling: [B, C, H, W] -> [B, C, 1, 1]
-        y = self.avg_pool(x)
-        # Convertir a [B, 1, C] para Conv1d
-        y = y.squeeze(-1).transpose(-1, -2)
-        # Convolucion 1D sobre canales
-        y = self.conv(y)
-        # Volver a [B, C, 1, 1]
-        y = self.sigmoid(y).transpose(-1, -2).unsqueeze(-1)
-        # Ponderar canales
-        return x * y
+        avg_out = self.fc(self.avg_pool(x))
+        max_out = self.fc(self.max_pool(x))
+        out = avg_out + max_out
+        return x * self.sigmoid(out)
 
 
 class SkipConnectionEnhancement(nn.Module):
@@ -426,12 +422,12 @@ class UCM_Net(nn.Module):
         self.att_gate4 = AttentionGate(F_g=16, F_l=16, F_int=8)
         self.att_gate5 = AttentionGate(F_g=8, F_l=8, F_int=4)
         
-        # Efficient Channel Attention (ECA) - Reemplaza ChannelAttention
-        self.ch_att1 = ECA(channels=48, k_size=3)
-        self.ch_att2 = ECA(channels=32, k_size=3)
-        self.ch_att3 = ECA(channels=24, k_size=3)
-        self.ch_att4 = ECA(channels=16, k_size=3)
-        self.ch_att5 = ECA(channels=8, k_size=3)
+        # Channel Attention
+        self.ch_att1 = ChannelAttention(channels=48, reduction=16)
+        self.ch_att2 = ChannelAttention(channels=32, reduction=16)
+        self.ch_att3 = ChannelAttention(channels=24, reduction=12)
+        self.ch_att4 = ChannelAttention(channels=16, reduction=8)
+        self.ch_att5 = ChannelAttention(channels=8, reduction=4)
         
         # Skip Connection Enhancement: refina features antes de fusion
         self.skip_enh1 = SkipConnectionEnhancement(channels=48)
@@ -439,13 +435,6 @@ class UCM_Net(nn.Module):
         self.skip_enh3 = SkipConnectionEnhancement(channels=24)
         self.skip_enh4 = SkipConnectionEnhancement(channels=16)
         self.skip_enh5 = SkipConnectionEnhancement(channels=8)
-        
-        # Pesos aprendibles para skip fusion (Feature Pyramid-like)
-        self.alpha1 = nn.Parameter(torch.tensor(0.5))
-        self.alpha2 = nn.Parameter(torch.tensor(0.5))
-        self.alpha3 = nn.Parameter(torch.tensor(0.5))
-        self.alpha4 = nn.Parameter(torch.tensor(0.5))
-        self.alpha5 = nn.Parameter(torch.tensor(0.5))
       
         self.finalpre0 = nn.Conv2d(embed_dims[4], num_classes, kernel_size=1)
         self.finalpre1 = nn.Conv2d(embed_dims[3], num_classes, kernel_size=1)
@@ -528,7 +517,7 @@ class UCM_Net(nn.Module):
         out = F.relu(F.interpolate(self.dbn0(self.decoder0(out)),scale_factor=(2,2),mode ='bilinear'))
         t5 = self.skip_enh1(t5)
         t5_att = self.att_gate1(g=out, x=t5)
-        out = out + self.alpha1 * t5_att
+        out = torch.add(out, t5_att)
         out = self.ch_att1(out)
         if not inference_mode:
             outtpre0 = F.interpolate(out, scale_factor=32, mode ='bilinear', align_corners=True)
@@ -549,7 +538,7 @@ class UCM_Net(nn.Module):
    
         t4 = self.skip_enh2(t4)
         t4_att = self.att_gate2(g=out, x=t4)
-        out = out + self.alpha2 * t4_att
+        out = torch.add(out, t4_att)
         out = self.ch_att2(out)
         if not inference_mode:
             outtpre1 = F.interpolate(out, scale_factor=16, mode ='bilinear', align_corners=True)
@@ -569,7 +558,7 @@ class UCM_Net(nn.Module):
       #  t41=self.decoder2_1(F.upsample(t4, scale_factor=(2,2),mode ='bilinear'))
         t3 = self.skip_enh3(t3)
         t3_att = self.att_gate3(g=out, x=t3)
-        out = out + self.alpha3 * t3_att
+        out = torch.add(out, t3_att)
         out = self.ch_att3(out)
      #   out = torch.add(out,t41)
         if not inference_mode:
@@ -590,7 +579,7 @@ class UCM_Net(nn.Module):
         out = F.relu(F.interpolate(self.dbn3(self.decoder3(out)),scale_factor=(2,2),mode ='bilinear'))
         t2 = self.skip_enh4(t2)
         t2_att = self.att_gate4(g=out, x=t2)
-        out = out + self.alpha4 * t2_att
+        out = torch.add(out, t2_att)
         out = self.ch_att4(out)
     #    out = torch.add(out,t31)
         #print(out.size())
@@ -614,7 +603,7 @@ class UCM_Net(nn.Module):
         out = F.relu(F.interpolate(self.dbn4(self.decoder4(out)),scale_factor=(2,2),mode ='bilinear'))
         t1 = self.skip_enh5(t1)
         t1_att = self.att_gate5(g=out, x=t1)
-        out = out + self.alpha5 * t1_att
+        out = torch.add(out, t1_att)
         out = self.ch_att5(out)
     #    out = torch.add(out,t21)
         
