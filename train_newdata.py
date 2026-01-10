@@ -21,6 +21,7 @@ import losses
 from dataset1 import Dataset
 from metrics import iou_score,iou_score1
 from utils import AverageMeter, str2bool
+from tta_utils import apply_tta_simple
 
 
 import numpy as np
@@ -113,6 +114,8 @@ def parse_args():
         nargs='+',
     )
     parser.add_argument('--num_workers', default=4, type=int)
+    parser.add_argument('--use_tta', default=False, type=str2bool,
+                        help='use Test-Time Augmentation during validation')
   #  parser.add_argument('--cfg', type=str, required=True, metavar="FILE", help='path to config file' )
     parser.add_argument('--zip', action='store_true', help='use zipped dataset instead of folder dataset')
     parser.add_argument('--cache-mode', type=str, default='part', choices=['no', 'full', 'part'],
@@ -411,19 +414,22 @@ def validate(config, val_loader, model, criterion, device):
             elif config['loss'] =='GT_BceDiceLoss_new1':
                 gts.append(target.squeeze(1).cpu().detach().numpy())
                 
-                
-                gt_pre, out = model(input)
-
-                loss = 0
-
-
-                loss,loss1,loss2,los3,loss4,loss5 = criterion(gt_pre, out, target)
-                iou,dice = iou_score(out, target)
-                
-                output1 = torch.sigmoid(out)
-                output1 = output1.squeeze(1).cpu().detach().numpy()
-
-                preds.append(output1) 
+                if config.get('use_tta', False):
+                    output1 = apply_tta_simple(model, input, inference_mode=False)
+                    output1 = output1.squeeze(1).cpu().detach().numpy()
+                    preds.append(output1)
+                    gt_pre, out = model(input)
+                    loss,loss1,loss2,los3,loss4,loss5 = criterion(gt_pre, out, target)
+                    out_sigmoid = torch.sigmoid(out)
+                    iou,dice = iou_score(out_sigmoid.unsqueeze(0), target)
+                else:
+                    gt_pre, out = model(input)
+                    loss = 0
+                    loss,loss1,loss2,los3,loss4,loss5 = criterion(gt_pre, out, target)
+                    iou,dice = iou_score(out, target)
+                    output1 = torch.sigmoid(out)
+                    output1 = output1.squeeze(1).cpu().detach().numpy()
+                    preds.append(output1) 
             
            
             

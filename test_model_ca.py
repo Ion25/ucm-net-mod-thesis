@@ -16,4 +16,8 @@ trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
 
 print(f"\nTotal parameters: {total_params:,}")
 print(f"Trainable parameters: {trainable_params:,}")
-print("\nModel compiled successfully with Channel Attention modules.")
+print("\nModel compiled successfully with:")
+print("  - Attention Gates (spatial)")
+print("  - Channel Attention")
+print("  - Refinement Module")
+
