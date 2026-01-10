@@ -20,5 +20,6 @@ print("\nModel compiled successfully with:")
 print("  - Attention Gates (spatial)")
 print("  - Channel Attention")
 print("  - Skip Connection Enhancement (depthwise separable conv)")
+print("  - Edge Enhancement Module (boundary detection)")
 print("  - Deep Supervision weights: [0.1, 0.2, 0.3, 0.4, 0.5]")
 

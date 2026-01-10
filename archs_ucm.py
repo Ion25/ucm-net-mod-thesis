@@ -153,6 +153,55 @@ class SkipConnectionEnhancement(nn.Module):
     def forward(self, x):
         return x + self.conv(x)
 
+
+class EdgeEnhancementModule(nn.Module):
+    """
+    Modulo de mejora de bordes para segmentacion precisa
+    Detecta bordes usando operadores de gradiente y los fusiona con el output
+    """
+    def __init__(self, in_channels=1):
+        super(EdgeEnhancementModule, self).__init__()
+        
+        # Filtros de deteccion de bordes (Sobel)
+        self.sobel_x = nn.Conv2d(in_channels, 1, kernel_size=3, padding=1, bias=False)
+        self.sobel_y = nn.Conv2d(in_channels, 1, kernel_size=3, padding=1, bias=False)
+        
+        # Inicializar con filtros Sobel
+        sobel_kernel_x = torch.tensor([[-1., 0., 1.],
+                                        [-2., 0., 2.],
+                                        [-1., 0., 1.]])
+        sobel_kernel_y = torch.tensor([[-1., -2., -1.],
+                                        [0., 0., 0.],
+                                        [1., 2., 1.]])
+        
+        self.sobel_x.weight.data = sobel_kernel_x.view(1, 1, 3, 3)
+        self.sobel_y.weight.data = sobel_kernel_y.view(1, 1, 3, 3)
+        
+        # Congelar pesos de Sobel
+        self.sobel_x.weight.requires_grad = False
+        self.sobel_y.weight.requires_grad = False
+        
+        # Refinamiento de bordes
+        self.edge_refine = nn.Sequential(
+            nn.Conv2d(2, 16, 3, padding=1),
+            nn.BatchNorm2d(16),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(16, 1, 1),
+            nn.Sigmoid()
+        )
+        
+    def forward(self, x):
+        # Detectar bordes
+        edge_x = self.sobel_x(x)
+        edge_y = self.sobel_y(x)
+        
+        # Magnitud del gradiente
+        edges = torch.cat([edge_x, edge_y], dim=1)
+        edge_map = self.edge_refine(edges)
+        
+        # Fusionar con entrada original
+        return x * (1 + edge_map)
+
     
 
 class UCMBlock(nn.Module):
@@ -436,6 +485,8 @@ class UCM_Net(nn.Module):
         self.skip_enh4 = SkipConnectionEnhancement(channels=16)
         self.skip_enh5 = SkipConnectionEnhancement(channels=8)
         
+        # Edge Enhancement Module: mejora deteccion de bordes en output final
+        self.edge_enhance = EdgeEnhancementModule(in_channels=1)
       
         self.finalpre0 = nn.Conv2d(embed_dims[4], num_classes, kernel_size=1)
         self.finalpre1 = nn.Conv2d(embed_dims[3], num_classes, kernel_size=1)
@@ -625,6 +676,10 @@ class UCM_Net(nn.Module):
         out = F.relu(F.interpolate(self.decoder5(out),scale_factor=(2,2),mode ='bilinear'))
 
         out =  self.final(out)
+        
+        # Aplicar Edge Enhancement al output final
+        out = self.edge_enhance(out)
+        
         if not inference_mode:
             return ( outtpre0,outtpre1, outtpre2, outtpre3, outtpre4), out
         else:
