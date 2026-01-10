@@ -164,7 +164,7 @@ def train(config, train_loader, model, criterion, optimizer, device):
             
         elif config['deep_supervision']:
             outputs, final_output = model(input)
-            if config['loss'] in ['GT_BceDiceLoss_new1', 'GT_BceDiceLoss_FocalBoundary']:
+            if config['loss'] == 'GT_BceDiceLoss_new1':
                 loss, loss1, loss2, loss3, loss4, loss5 = criterion(outputs, final_output, target)
             else:
                 loss = 0
@@ -406,7 +406,7 @@ def validate(config, val_loader, model, criterion, device):
                 output1 = output1.squeeze(1).cpu().detach().numpy()
 
                 preds.append(output1) 
-            elif config['loss'] in ['GT_BceDiceLoss_new1', 'GT_BceDiceLoss_FocalBoundary']:
+            elif config['loss'] == 'GT_BceDiceLoss_new1':
                 gts.append(target.squeeze(1).cpu().detach().numpy())
                 gt_pre, out = model(input)
                 loss = 0

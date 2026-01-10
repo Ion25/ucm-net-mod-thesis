@@ -135,6 +135,24 @@ class ChannelAttention(nn.Module):
         out = avg_out + max_out
         return x * self.sigmoid(out)
 
+
+class SpatialAttention(nn.Module):
+    """
+    Spatial Attention Module
+    Enfatiza regiones espaciales importantes
+    """
+    def __init__(self, kernel_size=7):
+        super(SpatialAttention, self).__init__()
+        self.conv = nn.Conv2d(2, 1, kernel_size, padding=kernel_size//2, bias=False)
+        self.sigmoid = nn.Sigmoid()
+    
+    def forward(self, x):
+        avg_out = torch.mean(x, dim=1, keepdim=True)
+        max_out, _ = torch.max(x, dim=1, keepdim=True)
+        concat = torch.cat([avg_out, max_out], dim=1)
+        attention = self.sigmoid(self.conv(concat))
+        return x * attention
+
     
 
 class UCMBlock(nn.Module):
@@ -397,19 +415,22 @@ class UCM_Net(nn.Module):
         self.dbn3 = nn.GroupNorm(4,embed_dims[1])
         self.dbn4 = nn.GroupNorm(4,embed_dims[0])
     
-        # Attention Gates: 5 gates para las 5 skip connections (t5, t4, t3, t2, t1)
+        # Attention Gates: 5 gates para las 5 skip connections
         self.att_gate1 = AttentionGate(F_g=48, F_l=48, F_int=24)
         self.att_gate2 = AttentionGate(F_g=32, F_l=32, F_int=16)
         self.att_gate3 = AttentionGate(F_g=24, F_l=24, F_int=12)
         self.att_gate4 = AttentionGate(F_g=16, F_l=16, F_int=8)
         self.att_gate5 = AttentionGate(F_g=8, F_l=8, F_int=4)
         
-        # Channel Attention: 5 modulos para las 5 etapas del decoder
+        # Channel Attention: 5 modulos para decoder
         self.ch_att1 = ChannelAttention(channels=48, reduction=16)
         self.ch_att2 = ChannelAttention(channels=32, reduction=16)
         self.ch_att3 = ChannelAttention(channels=24, reduction=12)
         self.ch_att4 = ChannelAttention(channels=16, reduction=8)
         self.ch_att5 = ChannelAttention(channels=8, reduction=4)
+        
+        # Spatial Attention: solo en bottleneck
+        self.spatial_att = SpatialAttention(kernel_size=7)
         
       
         self.finalpre0 = nn.Conv2d(embed_dims[4], num_classes, kernel_size=1)
@@ -486,6 +507,7 @@ class UCM_Net(nn.Module):
             out = blk(out, H, W)
         out = self.norm5(out)
         out = out.reshape(B, H, W, -1).permute(0, 3, 1, 2).contiguous()
+        out = self.spatial_att(out)
         
        # outtpre0 = F.interpolate(out, scale_factor=32, mode ='bilinear', align_corners=True)
        # outtpre0 =self.finalpre0(outtpre0)
