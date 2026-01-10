@@ -1,5 +1,8 @@
 venv/
 documentos/
+resultados/
 
 
 SETUP_LOCAL.md
+analyze_results.py
+

@@ -112,6 +112,29 @@ class AttentionGate(nn.Module):
         # Aplicar atencion a la skip connection
         return x * psi
 
+
+class ChannelAttention(nn.Module):
+    """
+    Channel Attention Module
+    Repondera los canales mediante pooling global y transformacion MLP
+    """
+    def __init__(self, channels, reduction=16):
+        super(ChannelAttention, self).__init__()
+        self.avg_pool = nn.AdaptiveAvgPool2d(1)
+        self.max_pool = nn.AdaptiveMaxPool2d(1)
+        self.fc = nn.Sequential(
+            nn.Conv2d(channels, channels // reduction, 1, bias=False),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(channels // reduction, channels, 1, bias=False)
+        )
+        self.sigmoid = nn.Sigmoid()
+    
+    def forward(self, x):
+        avg_out = self.fc(self.avg_pool(x))
+        max_out = self.fc(self.max_pool(x))
+        out = avg_out + max_out
+        return x * self.sigmoid(out)
+
     
 
 class UCMBlock(nn.Module):
@@ -375,11 +398,18 @@ class UCM_Net(nn.Module):
         self.dbn4 = nn.GroupNorm(4,embed_dims[0])
     
         # Attention Gates: 5 gates para las 5 skip connections (t5, t4, t3, t2, t1)
-        self.att_gate1 = AttentionGate(F_g=48, F_l=48, F_int=24)  # decoder0 -> t5
-        self.att_gate2 = AttentionGate(F_g=32, F_l=32, F_int=16)  # decoder1 -> t4
-        self.att_gate3 = AttentionGate(F_g=24, F_l=24, F_int=12)  # decoder2 -> t3
-        self.att_gate4 = AttentionGate(F_g=16, F_l=16, F_int=8)   # decoder3 -> t2
-        self.att_gate5 = AttentionGate(F_g=8, F_l=8, F_int=4)     # decoder4 -> t1
+        self.att_gate1 = AttentionGate(F_g=48, F_l=48, F_int=24)
+        self.att_gate2 = AttentionGate(F_g=32, F_l=32, F_int=16)
+        self.att_gate3 = AttentionGate(F_g=24, F_l=24, F_int=12)
+        self.att_gate4 = AttentionGate(F_g=16, F_l=16, F_int=8)
+        self.att_gate5 = AttentionGate(F_g=8, F_l=8, F_int=4)
+        
+        # Channel Attention: 5 modulos para las 5 etapas del decoder
+        self.ch_att1 = ChannelAttention(channels=48, reduction=16)
+        self.ch_att2 = ChannelAttention(channels=32, reduction=16)
+        self.ch_att3 = ChannelAttention(channels=24, reduction=12)
+        self.ch_att4 = ChannelAttention(channels=16, reduction=8)
+        self.ch_att5 = ChannelAttention(channels=8, reduction=4)
         
       
         self.finalpre0 = nn.Conv2d(embed_dims[4], num_classes, kernel_size=1)
@@ -461,9 +491,9 @@ class UCM_Net(nn.Module):
        # outtpre0 =self.finalpre0(outtpre0)
         ### Stage 4
         out = F.relu(F.interpolate(self.dbn0(self.decoder0(out)),scale_factor=(2,2),mode ='bilinear'))
-        # Aplicar Attention Gate 1 a la skip connection t5
         t5_att = self.att_gate1(g=out, x=t5)
         out = torch.add(out, t5_att)
+        out = self.ch_att1(out)
         if not inference_mode:
             outtpre0 = F.interpolate(out, scale_factor=32, mode ='bilinear', align_corners=True)
             outtpre0 =self.finalpre0(outtpre0)
@@ -481,9 +511,9 @@ class UCM_Net(nn.Module):
 
         out = F.relu(F.interpolate(self.dbn1(self.decoder1(out)),scale_factor=(2,2),mode ='bilinear'))
    
-        # Aplicar Attention Gate 2 a la skip connection t4
         t4_att = self.att_gate2(g=out, x=t4)
         out = torch.add(out, t4_att)
+        out = self.ch_att2(out)
         if not inference_mode:
             outtpre1 = F.interpolate(out, scale_factor=16, mode ='bilinear', align_corners=True)
             outtpre1 =self.finalpre1(outtpre1)
@@ -500,9 +530,9 @@ class UCM_Net(nn.Module):
         out = out.reshape(B, H, W, -1).permute(0, 3, 1, 2).contiguous()
         out = F.relu(F.interpolate(self.dbn2(self.decoder2(out)),scale_factor=(2,2),mode ='bilinear'))
       #  t41=self.decoder2_1(F.upsample(t4, scale_factor=(2,2),mode ='bilinear'))
-        # Aplicar Attention Gate 3 a la skip connection t3
         t3_att = self.att_gate3(g=out, x=t3)
         out = torch.add(out, t3_att)
+        out = self.ch_att3(out)
      #   out = torch.add(out,t41)
         if not inference_mode:
             outtpre2 = F.interpolate(out, scale_factor=8, mode ='bilinear', align_corners=True)
@@ -520,9 +550,9 @@ class UCM_Net(nn.Module):
         out = out.reshape(B, H, W, -1).permute(0, 3, 1, 2).contiguous()
      #   t31=self.decoder3_1(F.upsample(t3, scale_factor=(2,2),mode ='bilinear'))
         out = F.relu(F.interpolate(self.dbn3(self.decoder3(out)),scale_factor=(2,2),mode ='bilinear'))
-        # Aplicar Attention Gate 4 a la skip connection t2
         t2_att = self.att_gate4(g=out, x=t2)
         out = torch.add(out, t2_att)
+        out = self.ch_att4(out)
     #    out = torch.add(out,t31)
         #print(out.size())
         if not inference_mode:
@@ -543,9 +573,9 @@ class UCM_Net(nn.Module):
      #   t21=self.decoder4_1(F.upsample(t2, scale_factor=(2,2),mode ='bilinear'))
        
         out = F.relu(F.interpolate(self.dbn4(self.decoder4(out)),scale_factor=(2,2),mode ='bilinear'))
-        # Aplicar Attention Gate 5 a la skip connection t1
         t1_att = self.att_gate5(g=out, x=t1)
         out = torch.add(out, t1_att)
+        out = self.ch_att5(out)
     #    out = torch.add(out,t21)
         
         if not inference_mode:
