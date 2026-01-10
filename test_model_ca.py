@@ -19,6 +19,6 @@ print(f"Trainable parameters: {trainable_params:,}")
 print("\nModel compiled successfully with:")
 print("  - Attention Gates (spatial)")
 print("  - Channel Attention")
-print("  - Spatial Attention (bottleneck)")
-print("  - Adjusted Deep Supervision weights: [0.05, 0.1, 0.2, 0.3, 0.35]")
+print("  - Skip Connection Enhancement (depthwise separable conv)")
+print("  - Deep Supervision weights: [0.1, 0.2, 0.3, 0.4, 0.5]")
 

@@ -83,7 +83,7 @@ class GT_BceDiceLoss_new1(nn.Module):
     def forward(self, pre,out, target):
         bcediceloss = self.bcedice(out, target)
         gt_pre4, gt_pre3, gt_pre2, gt_pre1,gt_pre0 = pre
-        gt_loss =  self.bcedice(gt_pre4, target) * 0.05 + self.bcedice(gt_pre3, target) * 0.1 + self.bcedice(gt_pre2, target) * 0.2 + self.bcedice(gt_pre1, target) * 0.3 +self.bcedice(gt_pre0, target) * 0.35
+        gt_loss =  self.bcedice(gt_pre4, target) * 0.1 + self.bcedice(gt_pre3, target) * 0.2 + self.bcedice(gt_pre2, target) * 0.3 + self.bcedice(gt_pre1, target) * 0.4 +self.bcedice(gt_pre0, target) * 0.5
         
         return bcediceloss + gt_loss,self.bcedice(gt_pre4, target),self.bcedice(gt_pre3, target),self.bcedice(gt_pre2, target),self.bcedice(gt_pre1, target),self.bcedice(gt_pre0, target)
     

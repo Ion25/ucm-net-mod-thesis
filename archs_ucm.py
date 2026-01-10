@@ -136,22 +136,22 @@ class ChannelAttention(nn.Module):
         return x * self.sigmoid(out)
 
 
-class SpatialAttention(nn.Module):
+class SkipConnectionEnhancement(nn.Module):
     """
-    Spatial Attention Module
-    Enfatiza regiones espaciales importantes
+    Mejora las skip connections mediante feature refinement
+    Aplica una transformacion ligera para mejorar la calidad de las features
     """
-    def __init__(self, kernel_size=7):
-        super(SpatialAttention, self).__init__()
-        self.conv = nn.Conv2d(2, 1, kernel_size, padding=kernel_size//2, bias=False)
-        self.sigmoid = nn.Sigmoid()
+    def __init__(self, channels):
+        super(SkipConnectionEnhancement, self).__init__()
+        self.conv = nn.Sequential(
+            nn.Conv2d(channels, channels, 3, padding=1, groups=channels, bias=False),
+            nn.BatchNorm2d(channels),
+            nn.Conv2d(channels, channels, 1, bias=False),
+            nn.BatchNorm2d(channels)
+        )
     
     def forward(self, x):
-        avg_out = torch.mean(x, dim=1, keepdim=True)
-        max_out, _ = torch.max(x, dim=1, keepdim=True)
-        concat = torch.cat([avg_out, max_out], dim=1)
-        attention = self.sigmoid(self.conv(concat))
-        return x * attention
+        return x + self.conv(x)
 
     
 
@@ -415,22 +415,26 @@ class UCM_Net(nn.Module):
         self.dbn3 = nn.GroupNorm(4,embed_dims[1])
         self.dbn4 = nn.GroupNorm(4,embed_dims[0])
     
-        # Attention Gates: 5 gates para las 5 skip connections
+        # Attention Gates
         self.att_gate1 = AttentionGate(F_g=48, F_l=48, F_int=24)
         self.att_gate2 = AttentionGate(F_g=32, F_l=32, F_int=16)
         self.att_gate3 = AttentionGate(F_g=24, F_l=24, F_int=12)
         self.att_gate4 = AttentionGate(F_g=16, F_l=16, F_int=8)
         self.att_gate5 = AttentionGate(F_g=8, F_l=8, F_int=4)
         
-        # Channel Attention: 5 modulos para decoder
+        # Channel Attention
         self.ch_att1 = ChannelAttention(channels=48, reduction=16)
         self.ch_att2 = ChannelAttention(channels=32, reduction=16)
         self.ch_att3 = ChannelAttention(channels=24, reduction=12)
         self.ch_att4 = ChannelAttention(channels=16, reduction=8)
         self.ch_att5 = ChannelAttention(channels=8, reduction=4)
         
-        # Spatial Attention: solo en bottleneck
-        self.spatial_att = SpatialAttention(kernel_size=7)
+        # Skip Connection Enhancement: refina features antes de fusion
+        self.skip_enh1 = SkipConnectionEnhancement(channels=48)
+        self.skip_enh2 = SkipConnectionEnhancement(channels=32)
+        self.skip_enh3 = SkipConnectionEnhancement(channels=24)
+        self.skip_enh4 = SkipConnectionEnhancement(channels=16)
+        self.skip_enh5 = SkipConnectionEnhancement(channels=8)
         
       
         self.finalpre0 = nn.Conv2d(embed_dims[4], num_classes, kernel_size=1)
@@ -507,12 +511,12 @@ class UCM_Net(nn.Module):
             out = blk(out, H, W)
         out = self.norm5(out)
         out = out.reshape(B, H, W, -1).permute(0, 3, 1, 2).contiguous()
-        out = self.spatial_att(out)
         
        # outtpre0 = F.interpolate(out, scale_factor=32, mode ='bilinear', align_corners=True)
        # outtpre0 =self.finalpre0(outtpre0)
         ### Stage 4
         out = F.relu(F.interpolate(self.dbn0(self.decoder0(out)),scale_factor=(2,2),mode ='bilinear'))
+        t5 = self.skip_enh1(t5)
         t5_att = self.att_gate1(g=out, x=t5)
         out = torch.add(out, t5_att)
         out = self.ch_att1(out)
@@ -533,6 +537,7 @@ class UCM_Net(nn.Module):
 
         out = F.relu(F.interpolate(self.dbn1(self.decoder1(out)),scale_factor=(2,2),mode ='bilinear'))
    
+        t4 = self.skip_enh2(t4)
         t4_att = self.att_gate2(g=out, x=t4)
         out = torch.add(out, t4_att)
         out = self.ch_att2(out)
@@ -552,6 +557,7 @@ class UCM_Net(nn.Module):
         out = out.reshape(B, H, W, -1).permute(0, 3, 1, 2).contiguous()
         out = F.relu(F.interpolate(self.dbn2(self.decoder2(out)),scale_factor=(2,2),mode ='bilinear'))
       #  t41=self.decoder2_1(F.upsample(t4, scale_factor=(2,2),mode ='bilinear'))
+        t3 = self.skip_enh3(t3)
         t3_att = self.att_gate3(g=out, x=t3)
         out = torch.add(out, t3_att)
         out = self.ch_att3(out)
@@ -572,6 +578,7 @@ class UCM_Net(nn.Module):
         out = out.reshape(B, H, W, -1).permute(0, 3, 1, 2).contiguous()
      #   t31=self.decoder3_1(F.upsample(t3, scale_factor=(2,2),mode ='bilinear'))
         out = F.relu(F.interpolate(self.dbn3(self.decoder3(out)),scale_factor=(2,2),mode ='bilinear'))
+        t2 = self.skip_enh4(t2)
         t2_att = self.att_gate4(g=out, x=t2)
         out = torch.add(out, t2_att)
         out = self.ch_att4(out)
@@ -595,6 +602,7 @@ class UCM_Net(nn.Module):
      #   t21=self.decoder4_1(F.upsample(t2, scale_factor=(2,2),mode ='bilinear'))
        
         out = F.relu(F.interpolate(self.dbn4(self.decoder4(out)),scale_factor=(2,2),mode ='bilinear'))
+        t1 = self.skip_enh5(t1)
         t1_att = self.att_gate5(g=out, x=t1)
         out = torch.add(out, t1_att)
         out = self.ch_att5(out)
